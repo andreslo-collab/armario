@@ -1,0 +1,1141 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Configurador de Armarios 3D - Modular & Custom</title>
+    <!-- Tailwind CSS v4 para diseño fluido y ultra moderno -->
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.1.7"></script>
+    <!-- Babel standalone para JSX y React -->
+    <script src="https://unpkg.com/@babel/standalone@7.26.10/babel.min.js"></script>
+    <script type="importmap">
+    {
+        "imports": {
+            "react": "https://esm.sh/react@18.3.1",
+            "react/": "https://esm.sh/react@18.3.1/",
+            "react-dom": "https://esm.sh/react-dom@18.3.1",
+            "react-dom/": "https://esm.sh/react-dom@18.3.1/",
+            "react-dom/client": "https://esm.sh/react-dom@18.3.1/client",
+            "lucide-react": "https://esm.sh/lucide-react@0.474.0?external=react"
+        }
+    }
+    </script>
+    <!-- Cargar Three.js de manera óptima por CDN clásico -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- OrbitControls para interacción 3D fluida -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <style>
+        /* Estilos generales limpios para simular e-commerce premium como Tylko */
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: #fcfcfc;
+            overflow-x: hidden;
+        }
+        /* Custom scrollbar para panel lateral */
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 6px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #f1f1f1;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #ccc;
+            border-radius: 4px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #aaa;
+        }
+    </style>
+</head>
+<body class="text-[#1a1a1a] antialiased">
+    <div id="root"></div>
+
+    <script type="text/babel" data-type="module" data-presets="react">
+        import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+        import { createRoot } from 'react-dom/client';
+        import { 
+            Maximize2, Move, Layers, Settings, Palette, Eye, ShoppingCart, 
+            ChevronRight, Sliders, Check, Hammer, Plus, Minus, Info, Sparkles,
+            RefreshCw, HelpCircle, ArrowRight, CornerDownRight, CheckCircle2
+        } from 'lucide-react';
+
+        // --- CONSTANTES DE NEGOCIO Y CONFIGURACIÓN ---
+        const MATERIALES = {
+            melamina_blanca: { id: 'melamina_blanca', nombre: 'Blanco Lacado Mate', hex: '#ffffff', costo_m2: 24.50, rugosidad: 0.4, madera: false },
+            melamina_negra: { id: 'melamina_negra', nombre: 'Negro Soft-Touch', hex: '#1c1c1e', costo_m2: 28.00, rugosidad: 0.15, madera: false },
+            roble_natural: { id: 'roble_natural', nombre: 'Roble Escandinavo', hex: '#dfcaad', costo_m2: 45.00, rugosidad: 0.6, madera: true },
+            rojo_burgundy: { id: 'rojo_burgundy', nombre: 'Rojo Burgundy Terciopelo', hex: '#58111a', costo_m2: 32.00, rugosidad: 0.35, madera: false }
+        };
+
+        const HERRAJES = {
+            push: { id: 'push', nombre: 'Push-to-Open (Invisible)', costo_unidad: 12.00, desc: 'Apertura por presión' },
+            unero: { id: 'unero', nombre: 'Uñero de Aluminio Integrado', costo_unidad: 18.50, desc: 'Perfil tirador premium' },
+            pomo: { id: 'pomo', nombre: 'Tirador de Pomo Roble Minimal', costo_unidad: 14.00, desc: 'Contemporáneo y cálido' }
+        };
+
+        // --- COMPONENTE PRINCIPAL ---
+        function App() {
+            // -- Estados del Mueble --
+            const [alto, setAlto] = useState(200); // 150 a 250 cm
+            const [ancho, setAncho] = useState(240); // 100 a 350 cm
+            const [profundidad, setProfundidad] = useState(45); // 45 o 60 cm
+            const [numPuertas, setNumPuertas] = useState(4); // 1 a 6 puertas/módulos
+            const [material, setMaterial] = useState(MATERIALES.melamina_negra);
+            const [herraje, setHerraje] = useState(HERRAJES.unero);
+            
+            // Estructura interna por módulo/columna
+            // Cada posición en el array representa un módulo.
+            const [moduloConfigs, setModuloConfigs] = useState([
+                { baldasExtra: 2, conBarra: true, conCajones: 2 },
+                { baldasExtra: 4, conBarra: false, conCajones: 0 },
+                { baldasExtra: 1, conBarra: true, conCajones: 4 },
+                { baldasExtra: 3, conBarra: false, conCajones: 2 }
+            ]);
+
+            // Configuración de visualización
+            const [puertasAbiertas, setPuertasAbiertas] = useState(false);
+            const [porcentajeApertura, setPorcentajeApertura] = useState(0); // 0 a 100%
+            const [verPuertas, setVerPuertas] = useState(true); // Ocultar puertas para ver interior
+
+            // -- Estados del Proceso / UI --
+            const [pasoActivo, setPasoAviso] = useState(1); // steps: 1: Dimensiones, 2: Distribución, 3: Interior, 4: Acabado, 5: Herrajes
+            const [carrito, setCarrito] = useState([]);
+            const [mostrarNotif, setMostrarNotif] = useState(false);
+            const [msgNotif, setMsgNotif] = useState('');
+            const [cargandoMueble, setCargandoMueble] = useState(false);
+
+            // -- Referencias 3D --
+            const mountRef = useRef(null);
+            const sceneRef = useRef(null);
+            const cameraRef = useRef(null);
+            const rendererRef = useRef(null);
+            const controlsRef = useRef(null);
+            const groupRef = useRef(null); // Grupo que guardará las partes del armario
+
+            // Sincronizar número de columnas con el array de configuraciones de módulo
+            useEffect(() => {
+                setModuloConfigs(prev => {
+                    const diff = numPuertas - prev.length;
+                    if (diff > 0) {
+                        // Añadir nuevos con defaults equilibrados
+                        const nuevos = Array(diff).fill(null).map(() => ({
+                            baldasExtra: 2,
+                            conBarra: true,
+                            conCajones: 2
+                        }));
+                        return [...prev, ...nuevos];
+                    } else if (diff < 0) {
+                        return prev.slice(0, numPuertas);
+                    }
+                    return prev;
+                });
+            }, [numPuertas]);
+
+            // --- CÁLCULO DE PRECIOS DINÁMICOS (ALGORITMO CTO) ---
+            const desglosePrecio = useMemo(() => {
+                const materialCosteM2 = material.costo_m2;
+                
+                // 1. Cálculo de áreas en m2 (Alto, Ancho, Fondo pasados a metros)
+                const H = alto / 100;
+                const W = ancho / 100;
+                const D = profundidad / 100;
+                
+                // Piezas exteriores (Grosor aprox = 2cm, en m2 útiles de material)
+                const areaLaterales = 2 * (H * D);
+                const areaTapas = 2 * (W * D);
+                const areaTraseron = W * H;
+                
+                // Piezas interiores base
+                const numColumnas = numPuertas;
+                const areaDivisiones = (numColumnas - 1) * (H * D);
+                
+                // Elementos variables por columna
+                let areaEstantes = 0;
+                let costeCajonesTotales = 0;
+                let costeBarrasTotales = 0;
+                let totalCajones = 0;
+                let totalBaldas = 0;
+                let totalBarras = 0;
+
+                const anchoColumna = W / numColumnas;
+
+                moduloConfigs.forEach((config) => {
+                    if (!config) return;
+                    // Baldas base (cada módulo tiene mínimo la base y techo, ya calculados en tapas, pero añadimos los divisorios extras)
+                    areaEstantes += config.baldasExtra * (anchoColumna * D);
+                    totalBaldas += config.baldasExtra;
+
+                    // Cada cajón interior tiene un coste fijo por guías Blum (cierre suave) + material frontal/interno
+                    costeCajonesTotales += config.conCajones * 45.00; // coste premium Blum + cajón madera
+                    totalCajones += config.conCajones;
+
+                    // Cada barra de armario de aluminio tiene un coste fijo
+                    if (config.conBarra) {
+                        costeBarrasTotales += 18.00;
+                        totalBarras++;
+                    }
+                });
+
+                const areaTotalMadera = areaLaterales + areaTapas + areaTraseron + areaDivisiones + areaEstantes;
+                const costeMaderaEstructura = areaTotalMadera * materialCosteM2;
+
+                // 2. Puertas (Frentes)
+                // Costo por m2 de frente (suele ser acabado superior, bisagras de cazoleta de cierre suave, mecanizado de herraje)
+                const areaFrentes = H * W; // asumiendo que cubre el frente
+                const costeBisagrasYFrentes = numPuertas * 42.00; // $42 por puerta (3 bisagras soft-close Hettich + mano de obra mecanizado)
+
+                // 3. Herrajes (Mecanizado y accesorio)
+                const costeHerrajesTotales = numPuertas * herraje.costo_unidad;
+
+                // Sumamos coste de producción base
+                const costeSumaDirecto = costeMaderaEstructura + costeBisagrasYFrentes + costeCajonesTotales + costeBarrasTotales + costeHerrajesTotales;
+                
+                // Margen y fabricación: 35% de recargo para cubrir costes de taller mecanizado CNC, embalaje plano flat-pack e IVA/Beneficio.
+                const factorMargenYFabricacion = 1.35;
+                const precioFinal = Math.round(costeSumaDirecto * factorMargenYFabricacion);
+
+                return {
+                    maderaM2: areaTotalMadera.toFixed(2),
+                    costeMadera: Math.round(costeMaderaEstructura),
+                    puertasCoste: Math.round(costeBisagrasYFrentes),
+                    cajonesCoste: costeCajonesTotales,
+                    barrasCoste: costeBarrasTotales,
+                    herrajesCoste: costeHerrajesTotales,
+                    totalDirecto: Math.round(costeSumaDirecto),
+                    precioSugerido: precioFinal,
+                    totalCajones,
+                    totalBaldas,
+                    totalBarras
+                };
+            }, [alto, ancho, profundidad, numPuertas, material, herraje, moduloConfigs]);
+
+            // --- INICIALIZACIÓN DE THREE.JS ---
+            useEffect(() => {
+                // Prevenir duplicados
+                if (!mountRef.current) return;
+
+                // 1. Crear Escena
+                const scene = new THREE.Scene();
+                scene.background = new THREE.Color('#f3f4f6'); // Fondo gris ultra claro (ambiente de estudio fotográfico)
+                sceneRef.current = scene;
+
+                // Añadir una rejilla de guía elegante
+                const gridHelper = new THREE.GridHelper(10, 20, '#d1d5db', '#e5e7eb');
+                gridHelper.position.y = -1.1; 
+                scene.add(gridHelper);
+
+                // 2. Cámara
+                const camera = new THREE.PerspectiveCamera(
+                    45, 
+                    mountRef.current.clientWidth / mountRef.current.clientHeight, 
+                    0.1, 
+                    100
+                );
+                camera.position.set(2.5, 1.5, 4.5);
+                cameraRef.current = camera;
+
+                // 3. Renderizador
+                const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+                renderer.setSize(mountRef.current.clientWidth, mountRef.current.clientHeight);
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); // Limitar a 2 para fluidez móvil
+                renderer.shadowMap.enabled = true;
+                renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+                renderer.toneMapping = THREE.ACESFilmicToneMapping;
+                renderer.toneMappingExposure = 1.0;
+                
+                // Limpiar container antes de renderizar
+                mountRef.current.appendChild(renderer.domElement);
+                rendererRef.current = renderer;
+
+                // 4. Luces de Estudio Premium
+                const ambientLight = new THREE.AmbientLight('#ffffff', 0.65);
+                scene.add(ambientLight);
+
+                const dirLight1 = new THREE.DirectionalLight('#ffffff', 0.85);
+                dirLight1.position.set(4, 5, 6);
+                dirLight1.castShadow = true;
+                dirLight1.shadow.mapSize.width = 1024;
+                dirLight1.shadow.mapSize.height = 1024;
+                dirLight1.shadow.bias = -0.001;
+                scene.add(dirLight1);
+
+                const dirLight2 = new THREE.DirectionalLight('#e0e7ff', 0.4); // Luz de rebote azulada sutil
+                dirLight2.position.set(-4, 3, -2);
+                scene.add(dirLight2);
+
+                const pointLight = new THREE.PointLight('#fef08a', 0.15, 10); // Calidez puntal sutil
+                pointLight.position.set(0, 2.5, 2);
+                scene.add(pointLight);
+
+                // 5. Controls
+                const controls = new THREE.OrbitControls(camera, renderer.domElement);
+                controls.enableDamping = true;
+                controls.dampingFactor = 0.05;
+                controls.maxPolarAngle = Math.PI / 2 + 0.1; // No sumergirse debajo del suelo
+                controls.minDistance = 1;
+                controls.maxDistance = 10;
+                controls.target.set(0, 0, 0);
+                controlsRef.current = controls;
+
+                // Grupo donde vivirán todas las mallas geométricas del armario (armario modular dinámico)
+                const group = new THREE.Group();
+                scene.add(group);
+                groupRef.current = group;
+
+                // Loop de Animación
+                let animationFrameId;
+                const animate = () => {
+                    animationFrameId = requestAnimationFrame(animate);
+                    controls.update();
+                    renderer.render(scene, camera);
+                };
+                animate();
+
+                // Manejar cambio de tamaño
+                const handleResize = () => {
+                    if (!mountRef.current || !rendererRef.current || !cameraRef.current) return;
+                    const w = mountRef.current.clientWidth;
+                    const h = mountRef.current.clientHeight;
+                    cameraRef.current.aspect = w / h;
+                    cameraRef.current.updateProjectionMatrix();
+                    rendererRef.current.setSize(w, h);
+                };
+                window.addEventListener('resize', handleResize);
+
+                return () => {
+                    cancelAnimationFrame(animationFrameId);
+                    window.removeEventListener('resize', handleResize);
+                    renderer.dispose();
+                    if (mountRef.current && renderer.domElement) {
+                        mountRef.current.removeChild(renderer.domElement);
+                    }
+                };
+            }, []);
+
+            // --- RE-RENDER DEL ARMARIO 3D AL CAMBIAR LAS MEDIDAS, COLORES O COMPONENTES ---
+            useEffect(() => {
+                if (!groupRef.current) return;
+                
+                setCargandoMueble(true);
+                // Vaciar grupo anterior
+                while(groupRef.current.children.length > 0){ 
+                    const obj = groupRef.current.children[0];
+                    groupRef.current.remove(obj); 
+                }
+
+                const scene = sceneRef.current;
+                const group = groupRef.current;
+
+                // Convertir dimensiones a la escala de Three.js (cm -> metros)
+                // Factor escala: 100 cm = 1 metro en la escena
+                const scale = 0.01;
+                const h = alto * scale;
+                const w = ancho * scale;
+                const d = profundidad * scale;
+                
+                // Centrar armario en la escena
+                group.position.set(0, (h / 2) - 1.1, 0);
+
+                // --- MATERIALES PREMIUM REALES ---
+                const hexColor = material.hex;
+                const roughnessValue = material.rugosidad;
+                
+                // Material estructura
+                const structMaterial = new THREE.MeshStandardMaterial({
+                    color: new THREE.Color(hexColor),
+                    roughness: roughnessValue,
+                    metalness: material.id === 'melamina_negra' ? 0.1 : 0.05,
+                    flatShading: false
+                });
+
+                // Material de cantos traseros / detalles expuestos (el sello de Tylko de madera multicapa de abedul en los bordes)
+                const edgeMaterial = new THREE.MeshStandardMaterial({
+                    color: new THREE.Color('#cca27c'), // Color abedul natural expuesto
+                    roughness: 0.7,
+                    metalness: 0.05
+                });
+
+                // Material metálico para tubos y herrajes pulidos
+                const chromeMaterial = new THREE.MeshStandardMaterial({
+                    color: new THREE.Color('#d1d5db'),
+                    roughness: 0.1,
+                    metalness: 0.9
+                });
+
+                // Material cajones internos (ligeramente contrastado para dar profundidad)
+                const drawerMaterial = new THREE.MeshStandardMaterial({
+                    color: material.id === 'melamina_blanca' ? new THREE.Color('#f3f4f6') : new THREE.Color(hexColor).clone().multiplyScalar(0.85),
+                    roughness: roughnessValue + 0.1,
+                    metalness: 0.02
+                });
+
+                const grosor_tabla = 0.025; // 2.5 cm de grosor de madera
+                
+                // 1. ESTRUCTURA EXTERNA: LATERAL IZQUIERDO Y DERECHO
+                const latGeo = new THREE.BoxGeometry(grosor_tabla, h, d);
+                
+                const latIzq = new THREE.Mesh(latGeo, structMaterial);
+                latIzq.position.set(-(w / 2) + grosor_tabla/2, 0, 0);
+                latIzq.castShadow = true;
+                latIzq.receiveShadow = true;
+                group.add(latIzq);
+
+                const latDer = new THREE.Mesh(latGeo, structMaterial);
+                latDer.position.set((w / 2) - grosor_tabla/2, 0, 0);
+                latDer.castShadow = true;
+                latDer.receiveShadow = true;
+                group.add(latDer);
+
+                // 2. TAPAS: TECHO Y SUELO (Base inferior colocada ligeramente alzada estilo zócalo)
+                const zocalo_alto = 0.06; // 6cm de zócalo base
+                const tapaGeo = new THREE.BoxGeometry(w - grosor_tabla*2, grosor_tabla, d);
+                
+                const techo = new THREE.Mesh(tapaGeo, structMaterial);
+                techo.position.set(0, (h / 2) - grosor_tabla/2, 0);
+                techo.castShadow = true;
+                techo.receiveShadow = true;
+                group.add(techo);
+
+                const suelo = new THREE.Mesh(tapaGeo, structMaterial);
+                suelo.position.set(0, -(h / 2) + grosor_tabla/2 + zocalo_alto, 0);
+                suelo.castShadow = true;
+                suelo.receiveShadow = true;
+                group.add(suelo);
+
+                // Zócalo estético inferior
+                const zocaloGeo = new THREE.BoxGeometry(w - grosor_tabla*2, zocalo_alto, d - 0.03);
+                const zocalo = new THREE.Mesh(zocaloGeo, structMaterial);
+                zocalo.position.set(0, -(h / 2) + zocalo_alto/2, 0.015);
+                zocalo.castShadow = true;
+                zocalo.receiveShadow = true;
+                group.add(zocalo);
+
+                // 3. TRASERA FINA (Cerrado trasero)
+                const grosor_trasera = 0.005; // 5mm
+                const traseraGeo = new THREE.BoxGeometry(w - grosor_tabla*2, h - zocalo_alto - grosor_tabla, grosor_trasera);
+                const trasera = new THREE.Mesh(traseraGeo, structMaterial);
+                trasera.position.set(0, zocalo_alto/2, -(d / 2) + grosor_trasera/2);
+                trasera.receiveShadow = true;
+                group.add(trasera);
+
+                // 4. DIVISORES VERTICALES Y SECCIONES INTERNAS
+                const numColumnas = numPuertas;
+                const anchoUtilInterno = w - (grosor_tabla * 2);
+                const anchoColumna = anchoUtilInterno / numColumnas;
+                const altoUtilInterno = h - zocalo_alto - (grosor_tabla * 2);
+
+                const divVertGeo = new THREE.BoxGeometry(grosor_tabla, altoUtilInterno, d - 0.01);
+
+                for (let i = 1; i < numColumnas; i++) {
+                    const divisor = new THREE.Mesh(divVertGeo, structMaterial);
+                    // Colocación secuencial espaciada uniformemente
+                    const xPos = -(anchoUtilInterno / 2) + (i * anchoColumna);
+                    divisor.position.set(xPos, zocalo_alto/2 + grosor_tabla/2, 0.005);
+                    divisor.castShadow = true;
+                    divisor.receiveShadow = true;
+                    group.add(divisor);
+                }
+
+                // 5. ACCESORIOS DE MÓDULOS (Cada columna tiene su propia configuración)
+                moduloConfigs.forEach((config, idx) => {
+                    if (!config) return;
+                    
+                    // Calcular centro de coordenadas X de esta columna específica
+                    const centroXColumna = -(anchoUtilInterno / 2) + (idx * anchoColumna) + (anchoColumna / 2);
+                    
+                    // A. BALDAS EXTRAS REGULABLES
+                    if (config.baldasExtra > 0) {
+                        const baldaGeo = new THREE.BoxGeometry(anchoColumna - 0.004, grosor_tabla * 0.8, d - 0.02);
+                        const pasoAlto = altoUtilInterno / (config.baldasExtra + 1);
+                        
+                        for (let b = 1; b <= config.baldasExtra; b++) {
+                            const balda = new THREE.Mesh(baldaGeo, structMaterial);
+                            const yPos = -(altoUtilInterno / 2) + (b * pasoAlto) + zocalo_alto + grosor_tabla;
+                            balda.position.set(centroXColumna, yPos, 0);
+                            balda.castShadow = true;
+                            balda.receiveShadow = true;
+                            group.add(balda);
+                        }
+                    }
+
+                    // B. BARRA COLGADORA DE ROPA (Cilindro elegante)
+                    if (config.conBarra) {
+                        // Radio: 1cm, Largo: Ancho de columna, Segmentos: 12
+                        const barraGeo = new THREE.CylinderGeometry(0.01, 0.01, anchoColumna - 0.01, 12);
+                        const barra = new THREE.Mesh(barraGeo, chromeMaterial);
+                        // El cilindro se crea vertical, lo rotamos en Z
+                        barra.rotation.z = Math.PI / 2;
+                        
+                        // Posición: Cerca de la parte superior del hueco accesible
+                        const yPosBarra = (altoUtilInterno / 2) - 0.15 + zocalo_alto;
+                        barra.position.set(centroXColumna, yPosBarra, 0);
+                        barra.castShadow = true;
+                        group.add(barra);
+
+                        // Percha representativa sutil para sugerir perchas reales
+                        const perchaSoporteGeo = new THREE.TorusGeometry(0.04, 0.003, 8, 12, Math.PI);
+                        const percha = new THREE.Mesh(perchaSoporteGeo, chromeMaterial);
+                        percha.position.set(centroXColumna, yPosBarra - 0.05, 0);
+                        group.add(percha);
+                    }
+
+                    // C. CAJONES INTERNOS (Se colocan apilados abajo del módulo)
+                    if (config.conCajones > 0) {
+                        const alturaCajon = 0.16; // 16cm cada cajón con su frente
+                        const holgura = 0.005;
+                        const cajonFrontGeo = new THREE.BoxGeometry(anchoColumna - holgura * 2, alturaCajon - holgura, 0.02);
+                        const cajonCuerpoGeo = new THREE.BoxGeometry(anchoColumna - 0.04, alturaCajon - 0.04, d - 0.05);
+
+                        for (let c = 0; c < config.conCajones; c++) {
+                            const yP = -(altoUtilInterno / 2) + (c * alturaCajon) + (alturaCajon / 2) + zocalo_alto + grosor_tabla + 0.01;
+                            
+                            // Frente de cajón interno
+                            const frontal = new THREE.Mesh(cajonFrontGeo, drawerMaterial);
+                            frontal.position.set(centroXColumna, yP, (d / 2) - 0.035); // un poco retranqueado porque es interior
+                            frontal.castShadow = true;
+                            frontal.receiveShadow = true;
+                            group.add(frontal);
+
+                            // Cuerpo del cajón visible si estuviera abierto, pero añade profundidad de sombra
+                            const cuerpo = new THREE.Mesh(cajonCuerpoGeo, new THREE.MeshStandardMaterial({color: '#e5e7eb', roughness: 0.8}));
+                            cuerpo.position.set(centroXColumna, yP - 0.01, 0.01);
+                            cuerpo.castShadow = true;
+                            group.add(cuerpo);
+
+                            // Un pequeño tirador calado/fresado en el propio frontal del cajón
+                            const hendiduraGeo = new THREE.BoxGeometry(0.08, 0.025, 0.01);
+                            const hendidura = new THREE.Mesh(hendiduraGeo, new THREE.MeshBasicMaterial({color: '#374151'}));
+                            hendidura.position.set(centroXColumna, yP + 0.02, (d / 2) - 0.024);
+                            group.add(hendidura);
+                        }
+                    }
+                });
+
+                // 6. PUERTAS EXTERNAS (Frentes modulares deslizantes/batientes interactivos)
+                if (verPuertas) {
+                    const anchoPuertaIndiv = (anchoUtilInterno / numColumnas) * 0.99;
+                    const altoPuertaIndiv = altoUtilInterno - 0.005;
+                    const grosorPuerta = 0.018; // 1.8cm espesor
+                    const puertaGeo = new THREE.BoxGeometry(anchoPuertaIndiv, altoPuertaIndiv, grosorPuerta);
+
+                    // Material para las puertas exteriores (puede ser lacado o madera)
+                    const puertaMaterial = new THREE.MeshStandardMaterial({
+                        color: new THREE.Color(hexColor),
+                        roughness: roughnessValue,
+                        metalness: material.id === 'melamina_negra' ? 0.15 : 0.05
+                    });
+
+                    for (let i = 0; i < numColumnas; i++) {
+                        const puertaPivot = new THREE.Group();
+                        
+                        // Calculamos posición X de la bisagra de cada puerta
+                        const xPosModulo = -(anchoUtilInterno / 2) + (i * anchoColumna) + (anchoColumna / 2);
+                        // El eje de giro (bisagra) se sitúa a la izquierda de la puerta
+                        const bisagraXLocal = -anchoPuertaIndiv / 2;
+                        
+                        puertaPivot.position.set(xPosModulo + bisagraXLocal, zocalo_alto/2 + grosor_tabla/2, (d / 2) + grosorPuerta/2);
+
+                        // Crear malla de la puerta y moverla respecto al pivot para rotarla desde la esquina (bisagra)
+                        const puertaMesh = new THREE.Mesh(puertaGeo, puertaMaterial);
+                        puertaMesh.position.set(anchoPuertaIndiv / 2, 0, 0);
+                        puertaMesh.castShadow = true;
+                        puertaMesh.receiveShadow = true;
+                        puertaPivot.add(puertaMesh);
+
+                        // --- HERRAJE / TIRADOR FÍSICO EN LA PUERTA ---
+                        if (herraje.id === 'unero') {
+                            // Renderizar un uñero elegante vertical fresado en madera o perfil metalizado
+                            const uneroGeo = new THREE.BoxGeometry(0.015, 0.25, 0.01);
+                            const unero = new THREE.Mesh(uneroGeo, chromeMaterial);
+                            // Ubicación al lado contrario de la bisagra
+                            unero.position.set(anchoPuertaIndiv - 0.03, 0, grosorPuerta / 2 + 0.001);
+                            puertaPivot.add(unero);
+                        } else if (herraje.id === 'pomo') {
+                            // Pomo redondo de madera
+                            const pomoGeo = new THREE.CylinderGeometry(0.012, 0.015, 0.025, 12);
+                            const pomo = new THREE.Mesh(pomoGeo, edgeMaterial);
+                            pomo.rotation.x = Math.PI / 2;
+                            pomo.position.set(anchoPuertaIndiv - 0.04, 0, grosorPuerta / 2 + 0.01);
+                            pomo.castShadow = true;
+                            puertaPivot.add(pomo);
+                        }
+
+                        // Animación de Apertura mediante ángulo sutil
+                        let anguloApertura = 0;
+                        if (puertasAbiertas) {
+                            // Alternar ángulo para batientes izquierdo/derecho alternos para que no choquen
+                            const direccion = i % 2 === 0 ? 1 : 1.2;
+                            anguloApertura = (direccion * (porcentajeApertura * Math.PI)) / 180;
+                        }
+                        puertaPivot.rotation.y = anguloApertura;
+
+                        group.add(puertaPivot);
+                    }
+                }
+
+                // Desactivar spinner de carga tras una breve latencia para suavizado UI
+                setTimeout(() => setCargandoMueble(false), 200);
+
+            }, [alto, ancho, profundidad, numPuertas, material, herraje, moduloConfigs, puertasAbiertas, porcentajeApertura, verPuertas]);
+
+            // Interactores de incremento inteligente
+            const ajustarMedida = (tipo, accion) => {
+                if (tipo === 'alto') {
+                    setAlto(prev => {
+                        const val = accion === 'mas' ? prev + 10 : prev - 10;
+                        return Math.max(150, Math.min(250, val));
+                    });
+                } else if (tipo === 'ancho') {
+                    setAncho(prev => {
+                        const val = accion === 'mas' ? prev + 20 : prev - 20;
+                        // Ajuste sugerido automático de columnas del configurador Tylko
+                        if (val <= 140) setNumPuertas(2);
+                        else if (val > 140 && val <= 220) setNumPuertas(3);
+                        else if (val > 220 && val <= 290) setNumPuertas(4);
+                        else setNumPuertas(5);
+                        return Math.max(100, Math.min(360, val));
+                    });
+                }
+            };
+
+            const togglePuertas = () => {
+                if (!puertasAbiertas) {
+                    setPuertasAbiertas(true);
+                    setPorcentajeApertura(90); // Ángulo de visualización interior ideal
+                } else {
+                    setPorcentajeApertura(0);
+                    setTimeout(() => setPuertasAbiertas(false), 300);
+                }
+            };
+
+            const clonarYModificarModulo = (index, campo, valor) => {
+                setModuloConfigs(prev => {
+                    const copia = [...prev];
+                    copia[index] = { ...copia[index], [campo]: valor };
+                    return copia;
+                });
+            };
+
+            // Añadir configuración actual del armario modular al carrito de compras simulado
+            const agregarAlCarritoAction = () => {
+                const item = {
+                    id: Math.round(Math.random() * 1000000),
+                    nombre: `Armario Custom ${ancho}x${alto}x${profundidad}cm`,
+                    espec: `${numPuertas} Puertas | Acabado ${material.nombre} | Apertura: ${herraje.nombre}`,
+                    desglose: desglosePrecio,
+                    precio: desglosePrecio.precioSugerido
+                };
+                setCarrito(prev => [item, ...prev]);
+                setMsgNotif(`¡Armario a medida añadido al carrito exitosamente!`);
+                setMostrarNotif(true);
+                setTimeout(() => setMostrarNotif(false), 4500);
+            };
+
+            return (
+                <div class="min-h-screen flex flex-col md:flex-row bg-[#fafafb]">
+                    
+                    {/* NOTIFICACIÓN FLOTANTE */}
+                    {mostrarNotif && (
+                        <div class="fixed top-6 right-6 z-50 bg-[#16a34a] text-white px-5 py-4 rounded-xl shadow-2xl flex items-center gap-3 animate-bounce border border-green-500 max-w-md">
+                            <CheckCircle2 class="text-white shrink-0" size={24} />
+                            <div>
+                                <h4 class="font-bold text-sm">E-commerce Real-Time</h4>
+                                <p class="text-xs text-green-100">{msgNotif}</p>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* COLUMNA 1: VISOR 3D (Sección izquierda) */}
+                    <div class="w-full md:w-3/5 h-[50vh] md:h-screen relative flex flex-col border-r border-[#e5e7eb] bg-gradient-to-b from-[#f3f4f6] to-[#e5e7eb]">
+                        
+                        {/* Cabecera marca limpia estilo Tylko */}
+                        <header class="absolute top-0 left-0 w-full p-6 z-10 flex items-center justify-between pointer-events-none">
+                            <div class="pointer-events-auto bg-white/95 backdrop-blur-md px-4 py-2.5 rounded-full border border-gray-100 shadow-sm flex items-center gap-3">
+                                <span class="font-bold tracking-tight text-lg text-[#111] flex items-center gap-1.5">
+                                    <Sparkles class="text-blue-600" size={16} /> TYLKO<span class="text-blue-600 font-black">.tech</span>
+                                </span>
+                                <span class="bg-gray-100 text-[10px] uppercase font-bold text-gray-500 px-2 py-0.5 rounded">CTO Lab</span>
+                            </div>
+                            
+                            <div class="pointer-events-auto flex items-center gap-3">
+                                <a 
+                                    href="https://tylko.com/es-es/mueble/armario/1779692,w,alto-ancha-negro-4-puerta-armario-con-cajones-interiores-y-barra-de-armario-314x238x45cm?user_id=253261824"
+                                    target="_blank" 
+                                    class="bg-white/95 backdrop-blur-md px-3.5 py-2 text-xs font-semibold text-gray-600 rounded-full border border-gray-100 hover:text-black transition-all flex items-center gap-1.5 shadow-sm"
+                                >
+                                    Ficha Tylko Original <ChevronRight size={12} />
+                                </a>
+                            </div>
+                        </header>
+
+                        {/* Lienzo de renderizado 3D */}
+                        <div ref={mountRef} class="w-full h-full cursor-grab active:cursor-grabbing relative">
+                            {cargandoMueble && (
+                                <div class="absolute inset-0 bg-white/30 backdrop-blur-[1px] flex items-center justify-center z-10">
+                                    <div class="bg-white py-3 px-5 rounded-full shadow-lg border border-gray-100 flex items-center gap-2">
+                                        <RefreshCw class="animate-spin text-blue-600" size={16} />
+                                        <span class="text-xs font-semibold text-gray-700">Mecanizando 3D...</span>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Barra baja de control interactivo del render 3D */}
+                        <div class="absolute bottom-6 left-6 right-6 flex flex-wrap items-center justify-between gap-3 pointer-events-none z-10">
+                            
+                            <div class="pointer-events-auto flex items-center gap-2 bg-white/95 backdrop-blur-md p-1.5 rounded-full border border-gray-200/80 shadow-md">
+                                <button 
+                                    onClick={togglePuertas}
+                                    class={`px-4 py-2 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 ${puertasAbiertas ? 'bg-blue-600 text-white shadow-sm' : 'bg-transparent text-gray-700 hover:bg-gray-100'}`}
+                                >
+                                    <Move size={14} />
+                                    {puertasAbiertas ? 'Cerrar Puertas' : 'Abrir Puertas 90°'}
+                                </button>
+                                
+                                <button
+                                    onClick={() => setVerPuertas(!verPuertas)}
+                                    class={`px-4 py-2 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 ${!verPuertas ? 'bg-amber-600 text-white shadow-sm' : 'bg-transparent text-gray-700 hover:bg-gray-100'}`}
+                                >
+                                    <Eye size={14} />
+                                    {!verPuertas ? 'Ver con Puertas' : 'Modo "Corte" Rayos-X'}
+                                </button>
+                            </div>
+
+                            <div class="pointer-events-auto bg-white/95 backdrop-blur-md py-2 px-4 rounded-full border border-gray-200/80 shadow-md text-slate-500 text-[11px] font-medium flex items-center gap-1.5">
+                                <Move class="text-blue-500 animate-pulse" size={13} />
+                                Arrastra para rotar en 3D libremente • Rueda del ratón para Zoom
+                            </div>
+                        </div>
+
+                    </div>
+
+                    {/* COLUMNA 2: DE ESTILO TYLKO (Sección derecha - Configuración & Negocio) */}
+                    <div class="w-full md:w-2/5 flex flex-col h-screen max-h-screen bg-white shadow-2xl relative z-20">
+                        
+                        {/* Cabecera Lateral */}
+                        <div class="p-6 border-b border-gray-100 shrink-0">
+                            <div class="flex items-center justify-between mb-4">
+                                <h1 class="text-xl font-black text-gray-900 leading-none">Smart Wardrobe Configurator</h1>
+                                <span class="bg-blue-50 text-blue-700 border border-blue-100 text-xs px-2.5 py-1 rounded-full font-bold flex items-center gap-1">
+                                    <Hammer size={12} /> MVP v1.0
+                                </span>
+                            </div>
+
+                            {/* Stepper horizontal premium */}
+                            <div class="flex justify-between items-center bg-gray-50 p-1.5 rounded-xl border border-gray-100">
+                                {[
+                                    { id: 1, s: 'Dimensiones' },
+                                    { id: 2, s: 'Frentes' },
+                                    { id: 3, s: 'Interior' },
+                                    { id: 4, s: 'Acabados' },
+                                    { id: 5, s: 'Herrajes' }
+                                ].map((item) => (
+                                    <button
+                                        key={item.id}
+                                        onClick={() => setPasoAviso(item.id)}
+                                        class={`flex-1 text-center py-2 px-1 text-[11px] font-bold rounded-lg transition-all ${pasoActivo === item.id ? 'bg-white shadow text-blue-600' : 'text-gray-500 hover:text-black'}`}
+                                    >
+                                        {item.id}. {item.s}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+
+                        {/* Contenido Modular del Paso Activo (Scrollable) */}
+                        <div class="flex-1 overflow-y-auto p-6 space-y-6 custom-scrollbar">
+
+                            {/* PASO 1: DIMENSIONES AJUSTE AL CENTÍMETRO */}
+                            {pasoActivo === 1 && (
+                                <div class="space-y-6 animate-fadeIn">
+                                    <div>
+                                        <h3 class="font-bold text-gray-800 text-sm mb-1 uppercase tracking-wider flex items-center gap-2">
+                                            <Sliders class="text-blue-500" size={16} /> 1. Dimensiones (Milimétrica)
+                                        </h3>
+                                        <p class="text-xs text-gray-500">Fabricación a medida bajo demanda. Incremento milimétrico de la estructura de paneles de 19mm.</p>
+                                    </div>
+
+                                    {/* Slider de Ancho */}
+                                    <div class="bg-gray-50 p-4 rounded-xl border border-gray-100 space-y-3">
+                                        <div class="flex justify-between items-center">
+                                            <span class="text-xs font-bold text-gray-700 uppercase">Ancho Total (W)</span>
+                                            <span class="text-lg font-black text-blue-600">{ancho} <span class="text-xs font-semibold">cm</span></span>
+                                        </div>
+                                        <div class="flex items-center gap-3">
+                                            <button onClick={() => ajustarMedida('ancho', 'menos')} class="bg-white p-2.5 rounded-lg border border-gray-200 active:bg-gray-100 hover:border-blue-300 transition-all font-bold shadow-sm">
+                                                <Minus size={14} />
+                                            </button>
+                                            <input 
+                                                type="range" 
+                                                min="100" 
+                                                max="360" 
+                                                step="5" 
+                                                value={ancho} 
+                                                onChange={(e) => {
+                                                    const val = parseInt(e.target.value);
+                                                    setAncho(val);
+                                                    if (val <= 140) setNumPuertas(2);
+                                                    else if (val > 140 && val <= 220) setNumPuertas(3);
+                                                    else if (val > 220 && val <= 290) setNumPuertas(4);
+                                                    else setNumPuertas(5);
+                                                }}
+                                                class="flex-1 accent-blue-600"
+                                            />
+                                            <button onClick={() => ajustarMedida('ancho', 'mas')} class="bg-white p-2.5 rounded-lg border border-gray-200 active:bg-gray-100 hover:border-blue-300 transition-all font-bold shadow-sm">
+                                                <Plus size={14} />
+                                            </button>
+                                        </div>
+                                        <div class="flex justify-between items-center text-[10px] text-gray-400 font-semibold px-1">
+                                            <span>Mínimo (100 cm)</span>
+                                            <span>Secciones: {numPuertas} columnas</span>
+                                            <span>Máximo (360 cm)</span>
+                                        </div>
+                                    </div>
+
+                                    {/* Slider de Alto */}
+                                    <div class="bg-gray-50 p-4 rounded-xl border border-gray-100 space-y-3">
+                                        <div class="flex justify-between items-center">
+                                            <span class="text-xs font-bold text-gray-700 uppercase">Altura Total (H)</span>
+                                            <span class="text-lg font-black text-blue-600">{alto} <span class="text-xs font-semibold">cm</span></span>
+                                        </div>
+                                        <div class="flex items-center gap-3">
+                                            <button onClick={() => ajustarMedida('alto', 'menos')} class="bg-white p-2.5 rounded-lg border border-gray-200 active:bg-gray-100 hover:border-blue-300 transition-all font-bold shadow-sm">
+                                                <Minus size={14} />
+                                            </button>
+                                            <input 
+                                                type="range" 
+                                                min="150" 
+                                                max="250" 
+                                                step="5" 
+                                                value={alto} 
+                                                onChange={(e) => setAlto(parseInt(e.target.value))}
+                                                class="flex-1 accent-blue-600"
+                                            />
+                                            <button onClick={() => ajustarMedida('alto', 'mas')} class="bg-white p-2.5 rounded-lg border border-gray-200 active:bg-gray-100 hover:border-blue-300 transition-all font-bold shadow-sm">
+                                                <Plus size={14} />
+                                            </button>
+                                        </div>
+                                        <div class="flex justify-between text-[10px] text-gray-400 font-semibold px-1">
+                                            <span>Mínitmo (150 cm)</span>
+                                            <span>Bajo-Techo Ajustable</span>
+                                            <span>Suelo a Techo (250 cm)</span>
+                                        </div>
+                                    </div>
+
+                                    {/* Selector de Profundidad */}
+                                    <div class="bg-gray-50 p-4 rounded-xl border border-gray-100 space-y-3">
+                                        <span class="text-xs font-bold text-gray-700 uppercase block mb-1">Profundidad del Armario (D)</span>
+                                        <div class="grid grid-cols-2 gap-3">
+                                            {[45, 60].map((dVal) => (
+                                                <button
+                                                    key={dVal}
+                                                    onClick={() => setProfundidad(dVal)}
+                                                    class={`p-3 rounded-xl border font-bold text-xs uppercase flex flex-col items-center justify-center gap-1 transition-all ${profundidad === dVal ? 'bg-blue-50 border-blue-500 text-blue-700 shadow-sm' : 'bg-white border-gray-200 hover:border-blue-300 text-gray-700'}`}
+                                                >
+                                                    <span class="text-sm font-black">{dVal} cm</span>
+                                                    <span class="text-[9px] font-medium text-gray-400">
+                                                        {dVal === 45 ? 'Ideal Recibidores / Pasillos' : 'Básico Perchas de Frente'}
+                                                    </span>
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* PASO 2: ESTRUCTURA, COLUMNAS Y PUERTAS */}
+                            {pasoActivo === 2 && (
+                                <div class="space-y-6 animate-fadeIn">
+                                    <div>
+                                        <h3 class="font-bold text-gray-800 text-sm mb-1 uppercase tracking-wider flex items-center gap-2">
+                                            <Layers class="text-blue-500" size={16} /> 2. Estructura y Columnas
+                                        </h3>
+                                        <p class="text-xs text-gray-500">Tylko recalcula dinámicamente el número equilibrado de columnas según el ancho elegido. Pero puedes anularlo aquí manualmente si deseas más secciones:</p>
+                                    </div>
+
+                                    <div class="bg-gray-50 p-4 rounded-xl border border-gray-100 space-y-3">
+                                        <span class="text-xs font-bold text-gray-700 uppercase block">Número de Columnas / Puertas</span>
+                                        <div class="grid grid-cols-5 gap-2">
+                                            {[1, 2, 3, 4, 5].map((numCol) => (
+                                                <button
+                                                    key={numCol}
+                                                    onClick={() => setNumPuertas(numCol)}
+                                                    class={`py-3 rounded-lg border font-bold text-xs transition-all ${numPuertas === numCol ? 'bg-blue-600 border-blue-600 text-white shadow-md' : 'bg-white border-gray-200 hover:border-blue-300'}`}
+                                                >
+                                                    {numCol}
+                                                </button>
+                                            ))}
+                                        </div>
+                                        <div class="bg-blue-50 p-3 rounded-lg flex items-start gap-2.5 border border-blue-100">
+                                            <Info class="text-blue-600 shrink-0 mt-0.5" size={14} />
+                                            <p class="text-[10px] text-blue-800 leading-normal">
+                                                Ancho estimado por puerta/módulo actual: <span class="font-bold">{Math.round((ancho - 5) / numPuertas)} cm</span>. El sistema de software de taller limita el ancho de puerta a máximo 80cm para evitar pandeo o problemas con bisagras pesadas.
+                                            </p>
+                                        </div>
+                                    </div>
+
+                                    <div class="bg-gray-50 p-4 rounded-xl border border-gray-100 space-y-3">
+                                        <span class="text-xs font-bold text-gray-700 uppercase block">Control de Puertas Batientes (Apertura interactiva)</span>
+                                        <div class="flex items-center gap-4">
+                                            <input 
+                                                type="range" 
+                                                min="0" 
+                                                max="150" 
+                                                value={porcentajeApertura} 
+                                                onChange={(e) => {
+                                                    const val = parseInt(e.target.value);
+                                                    setPorcentajeApertura(val);
+                                                    if(val > 0) setPuertasAbiertas(true);
+                                                    else setPuertasAbiertas(false);
+                                                }}
+                                                class="flex-1 accent-amber-500"
+                                            />
+                                            <span class="text-xs font-semibold text-gray-700 shrink-0 w-12 text-right">{porcentajeApertura}° Giro</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* PASO 3: ORGANIZACIÓN INTERNA (COLUMNA POR COLUMNA) */}
+                            {pasoActivo === 3 && (
+                                <div class="space-y-6 animate-fadeIn">
+                                    <div class="flex items-center justify-between">
+                                        <div>
+                                            <h3 class="font-bold text-gray-800 text-sm mb-1 uppercase tracking-wider flex items-center gap-2">
+                                                <Settings class="text-blue-500" size={16} /> 3. Modularidad Interior
+                                            </h3>
+                                            <p class="text-xs text-gray-500">Configura la retícula estructural interna de cada columna por separado clicando en sus atributos:</p>
+                                        </div>
+                                    </div>
+
+                                    <div class="space-y-4">
+                                        {moduloConfigs.map((config, index) => {
+                                            if (index >= numPuertas) return null;
+                                            return (
+                                                <div key={index} class="bg-gray-50/50 p-4 rounded-xl border border-gray-100 space-y-4">
+                                                    <div class="flex justify-between items-center border-b border-gray-100 pb-2">
+                                                        <span class="text-xs font-bold text-gray-800 flex items-center gap-1.5">
+                                                            <CornerDownRight size={13} class="text-blue-600" /> Columna {index + 1}
+                                                        </span>
+                                                        <span class="text-[10px] bg-blue-100 text-blue-700 px-2 py-0.5 rounded font-bold">
+                                                            Ancho: {Math.round((ancho - 5) / numPuertas)} cm
+                                                        </span>
+                                                    </div>
+
+                                                    {/* Baldas regulables */}
+                                                    <div class="flex items-center justify-between">
+                                                        <div class="flex flex-col">
+                                                            <span class="text-xs font-semibold text-gray-700">Baldas regulables adicionales</span>
+                                                            <span class="text-[10px] text-gray-400">Baldas interiores</span>
+                                                        </div>
+                                                        <div class="flex items-center gap-2">
+                                                            <button 
+                                                                onClick={() => clonarYModificarModulo(index, 'baldasExtra', Math.max(0, config.baldasExtra - 1))}
+                                                                class="w-7 h-7 bg-white rounded border border-gray-200 flex items-center justify-center text-xs active:bg-gray-100"
+                                                            >
+                                                                -
+                                                            </button>
+                                                            <span class="w-6 text-center text-xs font-black text-gray-800">{config.baldasExtra}</span>
+                                                            <button 
+                                                                onClick={() => clonarYModificarModulo(index, 'baldasExtra', Math.min(6, config.baldasExtra + 1))}
+                                                                class="w-7 h-7 bg-white rounded border border-gray-200 flex items-center justify-center text-xs active:bg-gray-100"
+                                                            >
+                                                                +
+                                                            </button>
+                                                        </div>
+                                                    </div>
+
+                                                    {/* Barra colgadora de ropa */}
+                                                    <div class="flex items-center justify-between">
+                                                        <div class="flex flex-col">
+                                                            <span class="text-xs font-semibold text-gray-700">Barra de colgar camisas/abrigos</span>
+                                                            <span class="text-[10px] text-gray-400">Metalizada de alta resistencia</span>
+                                                        </div>
+                                                        <button
+                                                            onClick={() => clonarYModificarModulo(index, 'conBarra', !config.conBarra)}
+                                                            class={`text-xs px-3 py-1.5 rounded-lg border font-bold transition-all ${config.conBarra ? 'bg-blue-50 border-blue-400 text-blue-700' : 'bg-white border-gray-200'}`}
+                                                        >
+                                                            {config.conBarra ? 'Incluida' : 'Ninguna'}
+                                                        </button>
+                                                    </div>
+
+                                                    {/* Cajoneras Internas */}
+                                                    <div class="flex items-center justify-between">
+                                                        <div class="flex flex-col">
+                                                            <span class="text-xs font-semibold text-gray-700">Cajones Interiores Soft-Close</span>
+                                                            <span class="text-[10px] text-gray-400">Autocierre con guías ocultas Blum</span>
+                                                        </div>
+                                                        <div class="flex items-center gap-2">
+                                                            <button 
+                                                                onClick={() => {
+                                                                    clonarYModificarModulo(index, 'conCajones', Math.max(0, config.conCajones - 1));
+                                                                }}
+                                                                class="w-7 h-7 bg-white rounded border border-gray-200 flex items-center justify-center text-xs active:bg-gray-100"
+                                                            >
+                                                                -
+                                                            </button>
+                                                            <span class="w-6 text-center text-xs font-black text-gray-800">{config.conCajones}</span>
+                                                            <button 
+                                                                onClick={() => {
+                                                                    clonarYModificarModulo(index, 'conCajones', Math.min(4, config.conCajones + 1));
+                                                                }}
+                                                                class="w-7 h-7 bg-white rounded border border-gray-200 flex items-center justify-center text-xs active:bg-gray-100"
+                                                            >
+                                                                +
+                                                            </button>
+                                                        </div>
+                                                    </div>
+
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* PASO 4: ACABADOS, COLORES Y MATERIALES */}
+                            {pasoActivo === 4 && (
+                                <div class="space-y-6 animate-fadeIn">
+                                    <div>
+                                        <h3 class="font-bold text-gray-800 text-sm mb-1 uppercase tracking-wider flex items-center gap-2">
+                                            <Palette class="text-blue-500" size={16} /> 4. Acabados y Materiales
+                                        </h3>
+                                        <p class="text-xs text-gray-500">Nuestros paneles de MDF de alta densidad de origen sostenible cuentan con certificaciones FSC y cantos sellados bajo tolerancia cero.</p>
+                                    </div>
+
+                                    <div class="grid grid-cols-2 gap-3">
+                                        {Object.values(MATERIALES).map((mat) => (
+                                            <button
+                                                key={mat.id}
+                                                onClick={() => setMaterial(mat)}
+                                                class={`p-4 rounded-xl border flex flex-col items-start gap-3 transition-all ${material.id === mat.id ? 'border-gray-900 bg-gray-50' : 'border-gray-100 hover:border-gray-300'}`}
+                                            >
+                                                {/* Color Swatch */}
+                                                <div class="w-full h-12 rounded-lg relative shadow-inner overflow-hidden border border-gray-100" style={{ backgroundColor: mat.hex }}>
+                                                    {material.id === mat.id && (
+                                                        <div class="absolute inset-0 flex items-center justify-center bg-black/10">
+                                                            <Check class="text-white drop-shadow-md" size={20} />
+                                                        </div>
+                                                    )}
+                                                </div>
+                                                <div class="text-left">
+                                                    <span class="text-xs font-bold text-gray-800 block leading-tight">{mat.nombre}</span>
+                                                    <span class="text-[9px] text-gray-500">{mat.madera ? 'Chapa Madera Real Wood' : 'Melamina Premium'}</span>
+                                                    <span class="text-[10px] text-blue-600 font-extrabold block mt-1">{mat.costo_m2.toFixed(2)}€/m²</span>
+                                                </div>
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* PASO 5: HERRAJES Y APERTURAS */}
+                            {pasoActivo === 5 && (
+                                <div class="space-y-6 animate-fadeIn">
+                                    <div>
+                                        <h3 class="font-bold text-gray-800 text-sm mb-1 uppercase tracking-wider flex items-center gap-2">
+                                            <Settings class="text-blue-500" size={16} /> 5. Herraje y Maneta
+                                        </h3>
+                                        <p class="text-xs text-gray-500">Mecanizados del frente del armario integrados según requerimiento estético:</p>
+                                    </div>
+
+                                    <div class="space-y-3">
+                                        {Object.values(HERRAJES).map((herr) => (
+                                            <button
+                                                key={herr.id}
+                                                onClick={() => setHerraje(herr)}
+                                                class={`w-full p-4 rounded-xl border text-left flex items-center justify-between transition-all ${herraje.id === herr.id ? 'bg-blue-50 border-blue-500 shadow-sm' : 'bg-white border-gray-200 hover:border-blue-300'}`}
+                                            >
+                                                <div class="flex items-center gap-3">
+                                                    <div class="w-5 h-5 rounded-full border border-gray-300 flex items-center justify-center p-0.5 shrink-0 bg-white">
+                                                        {herraje.id === herr.id && <div class="w-full h-full bg-blue-600 rounded-full" />}
+                                                    </div>
+                                                    <div>
+                                                        <span class="text-xs font-bold text-gray-800 block">{herr.nombre}</span>
+                                                        <span class="text-[10px] text-gray-400">{herr.desc}</span>
+                                                    </div>
+                                                </div>
+                                                <span class="text-xs font-extrabold text-blue-700 bg-white border border-gray-100 px-2 py-1 rounded">+{herr.costo_unidad}€ /puerta</span>
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+
+                        </div>
+
+                        {/* PANEL DE PRECIO FINAL DINÁMICO & DESGLOSE DE COSTE */}
+                        <div class="p-6 border-t border-gray-100 bg-[#fdfdfd] shrink-0 space-y-4">
+                            
+                            {/* Desglose desplegable sutil de la lógica del CTO */}
+                            <details class="group bg-gray-50/75 p-3 rounded-xl border border-gray-100">
+                                <summary class="list-none flex items-center justify-between text-[11px] font-bold text-gray-500 cursor-pointer select-none">
+                                    <span class="flex items-center gap-1 hover:text-black">
+                                        <Info size={12} class="text-blue-500" /> Ver Desglose de Coste (Algoritmo de Fábrica)
+                                    </span>
+                                    <span class="group-open:rotate-180 transition-transform">▼</span>
+                                </summary>
+                                <div class="pt-3 mt-2 border-t border-gray-100/70 text-[11px] text-gray-600 space-y-1.5 leading-relaxed">
+                                    <div class="flex justify-between">
+                                        <span>Material Estructura ({desglosePrecio.maderaM2} m² MDF):</span>
+                                        <span class="font-mono font-semibold">{desglosePrecio.costeMadera}€</span>
+                                    </div>
+                                    <div class="flex justify-between">
+                                        <span>Bisagras Soft-Close + Puertas ({numPuertas} uds):</span>
+                                        <span class="font-mono font-semibold">{desglosePrecio.puertasCoste}€</span>
+                                    </div>
+                                    <div class="flex justify-between">
+                                        <span>Cajoneras Internas Blum ({desglosePrecio.totalCajones} cajones):</span>
+                                        <span class="font-mono font-semibold">{desglosePrecio.cajonesCoste}€</span>
+                                    </div>
+                                    <div class="flex justify-between">
+                                        <span>Barras de Armario ({desglosePrecio.totalBarras} uds):</span>
+                                        <span class="font-mono font-semibold">{desglosePrecio.barrasCoste}€</span>
+                                    </div>
+                                    <div class="flex justify-between">
+                                        <span>Herrajes/Manetas ({numPuertas} uds):</span>
+                                        <span class="font-mono font-semibold">{desglosePrecio.herrajesCoste}€</span>
+                                    </div>
+                                    <div class="flex justify-between font-bold text-blue-700/80 border-t border-gray-200/50 pt-1.5 mt-1">
+                                        <span>Suma Directa Coste Fabricación:</span>
+                                        <span class="font-mono">{desglosePrecio.totalDirecto}€</span>
+                                    </div>
+                                    <div class="flex justify-between text-[10px] text-gray-400">
+                                        <span>* Margen taller mecanizado CNC & Flat-pack:</span>
+                                        <span>+35% recargo</span>
+                                    </div>
+                                </div>
+                            </details>
+
+                            {/* Fila final botón & Precio */}
+                            <div class="flex items-center justify-between gap-4">
+                                <div class="flex flex-col">
+                                    <span class="text-[10px] text-gray-400 uppercase font-bold tracking-wider leading-none mb-1">Precio Total Configurado</span>
+                                    <div class="flex items-baseline gap-1">
+                                        <span class="text-3xl font-black text-gray-900 leading-none">
+                                            {desglosePrecio.precioSugerido}
+                                        </span>
+                                        <span class="text-lg font-extrabold text-gray-900">€</span>
+                                        <span class="text-[10px] text-gray-400 font-semibold ml-1">con IVA incl.</span>
+                                    </div>
+                                </div>
+
+                                <button
+                                    onClick={agregarAlCarritoAction}
+                                    class="flex-1 bg-[#111] text-white hover:bg-black font-black py-4 px-6 rounded-xl flex items-center justify-center gap-2 transition-all hover:scale-[1.01] active:scale-[0.99] cursor-pointer shadow-lg hover:shadow-black/10"
+                                >
+                                    <ShoppingCart size={16} />
+                                    <span>Añadir al Carrito</span>
+                                </button>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+            );
+        }
+
+        // Renderizado del nodo
+        createRoot(document.getElementById('root')).render(<App />);
+    </script>
+</body>
+</html>
